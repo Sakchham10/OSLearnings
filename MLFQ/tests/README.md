@@ -8,9 +8,16 @@ cmake --build MLFQ/tests/build
 ctest --test-dir MLFQ/tests/build --output-on-failure
 ```
 
-This is a standalone test project, so it does not depend on the root project's
-references to deleted headers. All test sources and build outputs stay here.
-No production files are changed.
+The tests also run as part of the root CMake project:
+
+```sh
+cmake -S . -B build
+cmake --build build
+ctest --test-dir build --output-on-failure
+```
+
+The standalone commands keep all test build outputs inside this folder.
+The test executable uses the production headers without modifying them.
 
 Ten cases cover:
 
