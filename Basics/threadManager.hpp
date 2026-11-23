@@ -70,6 +70,13 @@ public:
     queueAcessLock.unlock();
     cv.notify_one();
   }
+  void shutdown() {
+    {
+      std::unique_lock<std::mutex> queueAcessLock(lock);
+      shuttingDown = true;
+    }
+    cv.notify_all();
+  }
 };
 
 } // namespace basics
