@@ -7,21 +7,29 @@
 
 #include "hashMap.hpp"
 #include "queue.hpp"
-#include "runnable.hpp"
+#include "task.hpp"
 #include "threadManager.hpp"
-#include "workItem.hpp"
 #include <chrono>
 #include <condition_variable>
 #include <cstddef>
 #include <mutex>
+
+enum class runnablePriority {
+  First = 0,
+  Second = 1,
+  Third = 2,
+  Fourth = 3,
+  Fifth = 4,
+  Count = 5
+};
+
 class mlfq {
   bool shutDownRequested;
   int numWork;
-  std::vector<basics::queue<workItem>> queues;
+  std::vector<basics::queue<task>> queues;
   basics::hashMap<std::size_t, std::chrono::milliseconds> queueNumToQuanta;
   std::size_t priorityBoostInterval;
-  basics::hashMap<int, int> taskIdToCurrentCpuTime;
-  basics::threadManager<workItem> manager;
+  basics::threadManager<task> manager;
   std::mutex lock;
   std::mutex queuesLock;
   std::condition_variable cv;
@@ -35,15 +43,14 @@ public:
     }
     numWork++;
     auto timeQuanta = queueNumToQuanta.get(0);
-    workItem runnableItem = workItem(std::make_unique<task>(std::move(newTask)),
-                                     timeQuanta.value());
-    queues[0].append(std::move(runnableItem));
+    newTask.setQuanta(timeQuanta.value());
+    queues[0].append(std::move(newTask));
     shutDownLock.unlock();
     cv.notify_all();
   }
   void run() {
     while (true) {
-      std::optional<workItem> nextTask;
+      std::optional<task> nextTask;
       {
         std::unique_lock<std::mutex> shutDownLock(lock);
         cv.wait(shutDownLock,
@@ -65,9 +72,18 @@ public:
       }
     }
   };
-  mlfq(std::size_t timeQMs = 100, std::size_t priorityBoostMs = 300)
+  mlfq(std::size_t priorityBoostMs = 300)
       : shutDownRequested(false), numWork(0),
         queues(static_cast<std::size_t>(runnablePriority::Count)),
-        priorityBoostInterval(priorityBoostMs) {}
+        priorityBoostInterval(priorityBoostMs) {
+    auto quantum = std::chrono::milliseconds(100);
+    for (auto level = static_cast<std::size_t>(runnablePriority::First);
+         level < static_cast<std::size_t>(runnablePriority::Count); ++level) {
+      queueNumToQuanta.put(level, quantum);
+      if (level + 1 < static_cast<std::size_t>(runnablePriority::Count)) {
+        quantum *= 2;
+      }
+    }
+  }
 };
 #endif // OSLEARNINGS_MLFQ_HPP

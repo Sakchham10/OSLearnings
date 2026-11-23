@@ -70,7 +70,7 @@ public:
   // assignment operator
   linkedlist &operator=(const linkedlist &other) {
     if (this == &other) {
-      return;
+      return *this;
     }
     linkedlist temp;
     other.readerSem.acquire();

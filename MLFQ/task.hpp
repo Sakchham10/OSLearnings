@@ -4,11 +4,10 @@
 
 #ifndef OSLEARNINGS_TASK_HPP
 #define OSLEARNINGS_TASK_HPP
-#include "runnable.hpp"
 #include <chrono>
 #include <cstddef>
+#include <cstdlib>
 #include <random>
-#include <ratio>
 
 class task {
   int id;
@@ -17,14 +16,22 @@ class task {
   std::chrono::milliseconds cpuTimeCompleted;
   std::chrono::milliseconds ioTimeCompleted;
   std::chrono::milliseconds nextIoDuration;
+  std::chrono::milliseconds quanta;
+  bool shouldRunIO;
+
   int getWork() {
-    static std::random_device rd;
-    static std::mt19937 gen(rd());
-    double cpuPercent =
-        ((cpuTime - cpuTimeCompleted) /
-         (cpuTime - cpuTimeCompleted + ioTime - ioTimeCompleted)) *
-        100.0;
-    double ioProbability = (100.0 - cpuPercent) / 100.0;
+    // don't want to make this static becuase of data races between threads.
+    thread_local std::random_device rd;
+    thread_local std::mt19937 gen(rd());
+    double cpuRemaining = std::max(
+        0.0, static_cast<double>((cpuTime - cpuTimeCompleted).count()));
+    double ioRemaining =
+        std::max(0.0, static_cast<double>((ioTime - ioTimeCompleted).count()));
+    double totalRemaining = (cpuRemaining + ioRemaining);
+    if (totalRemaining <= 0.0) {
+      return 0;
+    }
+    double ioProbability = ioRemaining / totalRemaining;
     std::bernoulli_distribution dist(ioProbability);
     return dist(gen) ? 1 : 0;
   }
@@ -43,51 +50,47 @@ class task {
         0, (ioTime - ioTimeCompleted).count());
     nextIoDuration = std::chrono::milliseconds(dist(gen));
   }
-  bool shouldRunIO;
 
 public:
   // TODO: make move constructor, see mlfq.hpp (std::move(task))
-  void runTask(std::chrono::milliseconds quanta) {
+  void operator()() { runTask(); }
+  void runTask() {
     shouldRunIO = false;
-    auto start = std::chrono::high_resolution_clock::now();
-    while (true && cpuTimeCompleted < cpuTime) {
-      auto end = std::chrono::high_resolution_clock::now();
-      std::chrono::duration<double, std::milli> elapsed = end - start;
-      if (elapsed >= quanta) {
-        shouldRunIO = true;
-        return;
-      }
+    auto budget = std::min(quanta, cpuTime - cpuTimeCompleted);
+    if (budget <= std::chrono::milliseconds::zero()) {
       auto work = getWork();
-      if (work == 0) {
-        std::chrono::milliseconds duration =
-            std::chrono::duration_cast<std::chrono::milliseconds>(
-                std::chrono::high_resolution_clock::now() - end);
-        cpuTimeCompleted += duration;
-      } else {
+      if (work == 1) {
         shouldRunIO = true;
         calculateNextIoDuration();
-        std::chrono::milliseconds duration =
-            std::chrono::duration_cast<std::chrono::milliseconds>(
-                std::chrono::high_resolution_clock::now() - end);
-        cpuTimeCompleted += duration;
-        return;
       }
-    }
-    if (ioTime > ioTimeCompleted) {
-      calculateNextIoDuration();
       return;
     }
-    return;
+    auto start = std::chrono::steady_clock::now();
+    auto end = start;
+    // TODO: We are checking wall time instead of actual cpu elapsed time. Maybe
+    // do some dummy work and check timing that way.
+    while (end - start < budget) {
+      end = std::chrono::steady_clock::now();
+    }
+    cpuTimeCompleted +=
+        std::chrono::duration_cast<std::chrono::milliseconds>(end - start);
+    auto work = getWork();
+    if (work == 1) {
+      shouldRunIO = true;
+      calculateNextIoDuration();
+    }
   }
   int getId() { return id; }
   std::chrono::milliseconds getIO() { return nextIoDuration; }
+  void setQuanta(std::chrono::milliseconds quanta) { this->quanta = quanta; };
   bool isIO() { return shouldRunIO; };
   ~task() = default;
   task(task &&) = default;
   task(std::chrono::milliseconds cpu = std::chrono::milliseconds(10),
        std::chrono::milliseconds io = std::chrono::milliseconds(10))
       : cpuTime(cpu), ioTime(io), cpuTimeCompleted(0), ioTimeCompleted(0),
-        nextIoDuration(0) {}
+        nextIoDuration(0), quanta(std::chrono::milliseconds(0)),
+        shouldRunIO(false) {}
 };
 
 #endif // OSLEARNINGS_TASK_HPP

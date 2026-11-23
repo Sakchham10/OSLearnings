@@ -32,7 +32,7 @@ template <typename WorkItem> class threadManager {
       }
       cv.notify_all();
       try {
-        work->task->runTask(work->quantum);
+        (*work)();
       } catch (...) {
         std::cout << "Could not perform an operation.\n";
       }
@@ -52,7 +52,7 @@ public:
   };
   threadManager(int count = 10)
       : shuttingDown(false), threads(std::vector<std::thread>()),
-        threadCount(count), maxSize(30) {
+        threadCount(count), workQueue(queue<WorkItem>()), maxSize(30) {
     threads.reserve(threadCount);
     for (auto i = 0; i < threadCount; i++) {
       threads.emplace_back(&threadManager::threadTask, this);
