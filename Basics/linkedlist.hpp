@@ -206,17 +206,18 @@ public:
     while (curr && !pred(curr->value)) {
       curr = curr->next.get();
     }
+    std::optional<T> result;
+    if (curr != nullptr) {
+      result.emplace(curr->value);
+    }
     lock.lock();
     readerCount--;
     if (readerCount == 0) {
       readerSem.release();
     }
     lock.unlock();
-    if (curr == nullptr) {
-      return std::nullopt;
-    }
     // TODO: only works with copyable value.
-    return curr->value;
+    return result;
   };
   template <typename Predicate> bool upsert(Predicate pred, T value) {
     readerSem.acquire();
