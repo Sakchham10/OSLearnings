@@ -30,13 +30,24 @@ class mlfq {
   basics::hashMap<std::size_t, std::chrono::milliseconds> queueNumToQuanta;
   std::size_t priorityBoostInterval;
   basics::threadManager<task> manager;
-  std::mutex lock;
+  std::mutex managerAccessLock;
+  std::mutex finishedQueueAccessLock;
   std::mutex queuesLock;
-  std::condition_variable cv;
+  std::condition_variable managerCV;
+  std::condition_variable finishedQueueCV;
+  void getTaskFromFinishQueue() {
+    {
+      std::unique_lock<std::mutex> finishQueueAccess(finishedQueueAccessLock);
+      finishedQueueCV.wait(finishQueueAccess, [this]() {
+        return manager.getFinishedQueueSize() > 0;
+      });
+      
+    }
+  }
 
 public:
   void pushTask(task newTask) {
-    std::unique_lock<std::mutex> shutDownLock(lock);
+    std::unique_lock<std::mutex> shutDownLock(managerAccessLock);
     if (shutDownRequested) {
       std::cout << "Shut down has been requested, can't add more tasks\n";
       return;
@@ -46,15 +57,15 @@ public:
     newTask.setQuanta(timeQuanta.value());
     queues[0].append(std::move(newTask));
     shutDownLock.unlock();
-    cv.notify_all();
+    managerCV.notify_all();
   }
   void run() {
     while (true) {
       std::optional<task> nextTask;
       {
-        std::unique_lock<std::mutex> shutDownLock(lock);
-        cv.wait(shutDownLock,
-                [this]() { return shutDownRequested || numWork > 0; });
+        std::unique_lock<std::mutex> shutDownLock(managerAccessLock);
+        managerCV.wait(shutDownLock,
+                       [this]() { return shutDownRequested || numWork > 0; });
         if (shutDownRequested && numWork == 0) {
           return;
         }
