@@ -35,26 +35,41 @@ class mlfq {
   std::mutex queuesLock;
   std::condition_variable managerCV;
   std::condition_variable finishedQueueCV;
+  basics::hashMap<int, runnablePriority> idToPrevRanPriority;
   void getTaskFromFinishQueue() {
-    {
-      std::unique_lock<std::mutex> finishQueueAccess(finishedQueueAccessLock);
-      finishedQueueCV.wait(finishQueueAccess, [this]() {
+    std::unique_lock<std::mutex> finishWorkAccess(finishedQueueAccessLock);
+    while (true) {
+      finishedQueueCV.wait(finishWorkAccess, [this]() {
         return manager.getFinishedQueueSize() > 0;
       });
-      
+      if (manager.getFinishedQueueSize() > 0) {
+        auto newTask = manager.getFinishedWork();
+        auto prevPriority =
+            static_cast<std::size_t>(idToPrevRanPriority.get(newTask.getId()));
+        if (newTask.getUsedFullQuanta()) {
+          if (prevPriority < 4) {
+            pushTask(std::move(newTask), prevPriority + 1);
+          } else {
+            pushTask(std::move(newTask), prevPriority);
+          }
+        } else {
+          pushTask(std::move(newTask));
+        }
+      }
     }
   }
+  void managerCallBack() { finishedQueueCV.notify_all(); }
 
 public:
-  void pushTask(task newTask) {
+  void pushTask(task newTask, std::size_t priority = 0) {
     std::unique_lock<std::mutex> shutDownLock(managerAccessLock);
     if (shutDownRequested) {
       std::cout << "Shut down has been requested, can't add more tasks\n";
       return;
     }
     numWork++;
-    auto timeQuanta = queueNumToQuanta.get(0);
-    newTask.setQuanta(timeQuanta.value());
+    auto timeQuanta = queueNumToQuanta.get(priority);
+    newTask.setQuanta(timeQuanta);
     queues[0].append(std::move(newTask));
     shutDownLock.unlock();
     managerCV.notify_all();
@@ -86,7 +101,8 @@ public:
   mlfq(std::size_t priorityBoostMs = 300)
       : shutDownRequested(false), numWork(0),
         queues(static_cast<std::size_t>(runnablePriority::Count)),
-        priorityBoostInterval(priorityBoostMs) {
+        priorityBoostInterval(priorityBoostMs),
+        manager([this] { managerCallBack(); }) {
     auto quantum = std::chrono::milliseconds(100);
     for (auto level = static_cast<std::size_t>(runnablePriority::First);
          level < static_cast<std::size_t>(runnablePriority::Count); ++level) {

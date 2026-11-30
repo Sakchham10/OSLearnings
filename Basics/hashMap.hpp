@@ -9,7 +9,6 @@
 #include <functional>
 #include <memory>
 #include <mutex>
-#include <optional>
 #include <semaphore>
 #include <utility>
 
@@ -72,16 +71,15 @@ template <typename T, typename V> class hashMap {
   };
 
 public:
-  std::optional<V> get(T key) {
+  V get(T key) {
     enterNonResizeOperation();
     auto bucketKey = hashKey(key, slotCount);
     auto &bucket = slots[bucketKey];
-    auto existingSlot =
-        bucket.findIf(
-            [&key](detail::Slot<T, V> &slot) { return slot.key == key; });
+    auto existingSlot = bucket.findIf(
+        [&key](detail::Slot<T, V> &slot) { return slot.key == key; });
     if (!existingSlot.has_value()) {
       exitNonResizeOperation();
-      return std::nullopt;
+      throw std::runtime_error("Key not found.");
     }
     exitNonResizeOperation();
     return existingSlot->value;
@@ -90,10 +88,9 @@ public:
     enterNonResizeOperation();
     auto bucketKey = hashKey(key, slotCount);
     auto &bucket = slots[bucketKey];
-    auto found =
-        bucket.upsert(
-            [&key](detail::Slot<T, V> &slot) { return slot.key == key; },
-            detail::Slot(std::move(key), std::move(value)));
+    auto found = bucket.upsert(
+        [&key](detail::Slot<T, V> &slot) { return slot.key == key; },
+        detail::Slot(std::move(key), std::move(value)));
 
     exitNonResizeOperation();
     if (found) {

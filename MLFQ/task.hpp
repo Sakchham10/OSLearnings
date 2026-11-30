@@ -18,6 +18,7 @@ class task {
   std::chrono::milliseconds nextIoDuration;
   std::chrono::milliseconds quanta;
   bool shouldRunIO;
+  bool usedFullQuanta;
 
   int getWork() {
     // don't want to make this static becuase of data races between threads.
@@ -65,6 +66,11 @@ public:
       }
       return;
     }
+    if (quanta >= cpuTime - cpuTimeCompleted) {
+      usedFullQuanta = false;
+    } else {
+      usedFullQuanta = true;
+    }
     auto start = std::chrono::steady_clock::now();
     auto end = start;
     // TODO: We are checking wall time instead of actual cpu elapsed time. Maybe
@@ -84,6 +90,7 @@ public:
   std::chrono::milliseconds getIO() { return nextIoDuration; }
   void setQuanta(std::chrono::milliseconds quanta) { this->quanta = quanta; };
   bool isIO() { return shouldRunIO; };
+  bool getUsedFullQuanta() { return usedFullQuanta; }
   ~task() = default;
   task(task &&) = default;
   task(std::chrono::milliseconds cpu = std::chrono::milliseconds(10),

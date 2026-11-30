@@ -22,7 +22,6 @@ template <typename T> class threadManager {
   std::condition_variable cv;
   std::size_t maxSize;
   std::function<void()> finishQueueCallBack;
-  void notifyFinishedWork() {}
   void threadTask() {
     std::optional<T> work;
     while (true) {
@@ -35,7 +34,7 @@ template <typename T> class threadManager {
         }
         work.emplace(workQueue.popLeft());
       }
-      cv.notify_all();
+
       try {
         (*work)();
         finishQueue.append(work);
@@ -57,9 +56,10 @@ public:
       thread.join();
     };
   };
-  threadManager(int count = 10)
+  threadManager(std::function<void()> finishJobCallBack, int count = 10)
       : shuttingDown(false), threads(std::vector<std::thread>()),
-        threadCount(count), workQueue(queue<T>()), maxSize(30) {
+        threadCount(count), workQueue(queue<T>()), maxSize(30),
+        finishQueueCallBack(finishJobCallBack) {
     threads.reserve(threadCount);
     for (auto i = 0; i < threadCount; i++) {
       threads.emplace_back(&threadManager::threadTask, this);
@@ -84,11 +84,7 @@ public:
     }
     cv.notify_all();
   }
-  T getFinishedWork() {
-    if (finishQueue.getSize() >= 1) {
-      return finishQueue.popLeft();
-    }
-  }
+  T getFinishedWork() { return finishQueue.popLeft(); }
   int getFinishedQueueSize() { return finishQueue.getSize(); }
 };
 
