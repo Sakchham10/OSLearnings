@@ -13,5 +13,6 @@ if(NOT TARGET Basics)
 endif()
 
 target_link_libraries(MLFQ PRIVATE Basics)
+target_compile_options(MLFQ PRIVATE $<$<CXX_COMPILER_ID:AppleClang>:-fexperimental-library>)
 
 add_subdirectory(tests)

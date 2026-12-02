@@ -6,7 +6,6 @@
 #include <functional>
 #include <iostream>
 #include <mutex>
-#include <optional>
 #include <thread>
 #include <vector>
 
@@ -23,21 +22,19 @@ template <typename T> class threadManager {
   std::size_t maxSize;
   std::function<void()> finishQueueCallBack;
   void threadTask() {
-    std::optional<T> work;
     while (true) {
-      {
-        std::unique_lock<std::mutex> queueAccessLock(workQueueLock);
-        cv.wait(queueAccessLock,
-                [this]() { return shuttingDown || workQueue.getSize() > 0; });
-        if (shuttingDown && workQueue.getSize() == 0) {
-          return;
-        }
-        work.emplace(workQueue.popLeft());
+      std::unique_lock<std::mutex> queueAccessLock(workQueueLock);
+      cv.wait(queueAccessLock,
+              [this]() { return shuttingDown || workQueue.getSize() > 0; });
+      if (shuttingDown && workQueue.getSize() == 0) {
+        return;
       }
-
+      auto work = workQueue.popLeft();
+      queueAccessLock.unlock();
+      cv.notify_all();
       try {
-        (*work)();
-        finishQueue.append(work);
+        work();
+        finishQueue.append(std::move(work));
         finishQueueCallBack();
       } catch (...) {
         std::cout << "Could not perform an operation.\n";
@@ -75,7 +72,7 @@ public:
     }
     workQueue.append(std::move(task));
     queueAcessLock.unlock();
-    cv.notify_one();
+    cv.notify_all();
   }
   void shutdown() {
     {

@@ -58,7 +58,7 @@ class mlfq {
       }
     }
   }
-  void managerCallBack() { finishedQueueCV.notify_all(); }
+  void managerCallBack() { finishedQueueCV.notify_one(); }
 
 public:
   void pushTask(task newTask, std::size_t priority = 0) {
@@ -111,6 +111,17 @@ public:
         quantum *= 2;
       }
     }
+  }
+  void shutdown() {
+    {
+      std::unique_lock<std::mutex> shutDownLock(managerAccessLock);
+      shutDownRequested = true;
+    }
+    managerCV.notify_all();
+  }
+  ~mlfq() {
+    shutdown();
+    manager.shutdown();
   }
 };
 #endif // OSLEARNINGS_MLFQ_HPP

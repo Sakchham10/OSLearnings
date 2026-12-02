@@ -7,7 +7,9 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdlib>
+#include <iostream>
 #include <random>
+#include <syncstream>
 
 class task {
   int id;
@@ -78,6 +80,9 @@ public:
     while (end - start < budget) {
       end = std::chrono::steady_clock::now();
     }
+    std::osyncstream(std::cout)
+        << "Ran task with id: " << id << " for " << budget.count()
+        << " milliseconds." << std::endl;
     cpuTimeCompleted +=
         std::chrono::duration_cast<std::chrono::milliseconds>(end - start);
     auto work = getWork();
@@ -93,11 +98,11 @@ public:
   bool getUsedFullQuanta() { return usedFullQuanta; }
   ~task() = default;
   task(task &&) = default;
-  task(std::chrono::milliseconds cpu = std::chrono::milliseconds(10),
+  task(int id, std::chrono::milliseconds cpu = std::chrono::milliseconds(10),
        std::chrono::milliseconds io = std::chrono::milliseconds(10))
-      : cpuTime(cpu), ioTime(io), cpuTimeCompleted(0), ioTimeCompleted(0),
-        nextIoDuration(0), quanta(std::chrono::milliseconds(0)),
-        shouldRunIO(false) {}
+      : id(id), cpuTime(cpu), ioTime(io), cpuTimeCompleted(0),
+        ioTimeCompleted(0), nextIoDuration(0),
+        quanta(std::chrono::milliseconds(0)), shouldRunIO(false) {}
 };
 
 #endif // OSLEARNINGS_TASK_HPP
